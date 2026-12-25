@@ -1,0 +1,34 @@
+# Stary adres aktualizacji AdKick: kopiuje gotowe pliki z nowej strony, żeby starsze instalacje dalej dostawały aktualizacje.
+name: Lustro
+on:
+  schedule: [{ cron: "*/10 * * * *" }]
+  workflow_dispatch:
+  push: { branches: [main] }
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  lustro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: { name: github-pages }
+    steps:
+      - name: Pobierz i sprawdź
+        run: |
+          N=https://adkick-app.github.io/adkick
+          mkdir -p site/adkick/firefox && cd site/adkick
+          curl -fsSL "$N/latest.json" -o latest.json
+          ZIP=$(jq -r .chrome latest.json); case "$ZIP" in *[!a-z0-9.-]*|"") echo "zła nazwa paczki"; exit 1;; esac
+          curl -fsSL "$N/$ZIP" -o "$ZIP"
+          echo "$(jq -r .sha256 latest.json)  $ZIP" | sha256sum -c -
+          for f in zainstaluj.ps1 aktualizuj.ps1 odinstaluj.ps1 adkick-zrodla.zip; do curl -fsSL "$N/$f" -o "$f"; done
+          # Firefox: nowa wersja ma już w środku nowy adres, więc przenosi się sama
+          curl -fsSL "$N/adkick-firefox.xpi" -o adkick-firefox.xpi || true
+          curl -fsSL "$N/firefox/updates.json" -o firefox/updates.json || true
+          V=$(jq -r ".addons[].updates[0].version" firefox/updates.json || true); case "$V" in ""|*[!0-9.]*) ;; *) curl -fsSL "$N/firefox/adkick-$V.xpi" -o "firefox/adkick-$V.xpi" || cp adkick-firefox.xpi "firefox/adkick-$V.xpi" || true;; esac
+          for f in kwarantanna.json test-report.json; do curl -fsSL "$N/$f" -o "$f" || true; done
+          printf '<!DOCTYPE html><meta charset="utf-8"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0;url=%s/"><title>AdKick</title><a href="%s/">AdKick ma nowy adres</a>' "$N" "$N" > index.html
+          cp index.html ../index.html
+      - run: tar --dereference --hard-dereference --directory site -cf "$RUNNER_TEMP/artifact.tar" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: github-pages, path: "${{ runner.temp }}/artifact.tar", retention-days: 1 }
+      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
