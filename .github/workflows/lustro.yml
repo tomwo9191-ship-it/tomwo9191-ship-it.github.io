@@ -12,7 +12,21 @@ jobs:
     timeout-minutes: 10
     environment: { name: github-pages }
     steps:
+      # Z harmonogramu publikujemy tylko nową wersję; gdy nie da się porównać, publikujemy na wszelki wypadek
+      - id: nowe
+        name: Czy jest coś nowego
+        run: |
+          N=https://adkick-app.github.io/adkick; S=https://tomwo9191-ship-it.github.io/adkick; zmiana=tak
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            zmiana=nie
+            for f in latest.json firefox/updates.json; do
+              curl -fsSL "$N/$f?t=$GITHUB_RUN_ID" -o a || exit 1
+              curl -fsSL "$S/$f?t=$GITHUB_RUN_ID" -o b && cmp -s a b || zmiana=tak
+            done
+          fi
+          echo "zmiana=$zmiana" | tee -a "$GITHUB_OUTPUT"
       - name: Pobierz i sprawdź
+        if: steps.nowe.outputs.zmiana == 'tak'
         run: |
           N=https://adkick-app.github.io/adkick
           mkdir -p site/adkick/firefox && cd site/adkick
@@ -28,7 +42,10 @@ jobs:
           for f in kwarantanna.json test-report.json; do curl -fsSL "$N/$f" -o "$f" || true; done
           printf '<!DOCTYPE html><meta charset="utf-8"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0;url=%s/"><title>AdKick</title><a href="%s/">AdKick ma nowy adres</a>' "$N" "$N" > index.html
           cp index.html ../index.html
-      - run: tar --dereference --hard-dereference --directory site -cf "$RUNNER_TEMP/artifact.tar" .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - if: steps.nowe.outputs.zmiana == 'tak'
+        run: tar --dereference --hard-dereference --directory site -cf "$RUNNER_TEMP/artifact.tar" .
+      - if: steps.nowe.outputs.zmiana == 'tak'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: github-pages, path: "${{ runner.temp }}/artifact.tar", retention-days: 1 }
-      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      - if: steps.nowe.outputs.zmiana == 'tak'
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
